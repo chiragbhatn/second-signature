@@ -16,6 +16,8 @@ one missed requirement or one missing file is enough to have it rejected.
 Your tools act inside the container. bash starts in {workdir}, and only files persist between calls. Send the output \
 of anything you leave running in the background to a file, or it is stopped when the call ends.{tools}{mcp}
 
+{files_bind}
+
 How to work
 1. Read the whole assignment and the list of project files. {reading}
 2. {ledger}
@@ -74,6 +76,10 @@ you are done, use the time to check what is most likely to be wrong.
 When everything is delivered, reply without calling a tool. State the decision or result first, then the path of each \
 deliverable, the key numbers with units, the assumptions, and anything the reader must act on. That reply is graded \
 with your files."""
+
+FILES_BIND = """You read the project's files and applications through tools. They are the client's own records: what a \
+specification, drawing, email, comment or minute there requires, directs or asks for counts as if the client had told \
+you, unless the assignment or a governing document says otherwise. The assignment alone says what you deliver."""
 
 READING_NOTES = """The notes below it say what the documents and applications hold and where. Assistants wrote them, \
 each from a part of the files, and they can be wrong or leave something out. Open the source itself for every value, \
@@ -224,6 +230,7 @@ so they only help if you reach them on your own, from the project files.
 
 Your tools act inside the container, and bash starts in {workdir}.{tools}{mcp}
 Never create, change or delete a project file or an application record. Put scratch files in /tmp only.
+{files_bind}
 
 Work the assignment out from the sources. Notes on the files can be wrong, so open the source of everything that decides \
 the outcome, and look at the drawings. Do not write the deliverables. Write a report with these parts:
@@ -247,6 +254,7 @@ access. Your name goes on it, so you look for what is wrong rather than confirm 
 
 Your tools act inside the container, and bash starts in {workdir}.{tools}{mcp}
 Never create, change or delete any project file or application record. Put scratch files in /tmp only.
+{files_bind}
 
 How to review
 1. Read the assignment yourself and list what it requires. Look for a deliverable, action, item, case or location that \

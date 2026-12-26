@@ -236,7 +236,9 @@ class Agent(base_agent.Agent):
     self.messages = [
         {
             "role": "system",
-            "content": system.format(workdir=self.session.workdir, tools=tools, mcp=mcp, minutes=minutes, **fields),
+            "content": system.format(
+                workdir=self.session.workdir, tools=tools, mcp=mcp, minutes=minutes, files_bind=prompts.FILES_BIND, **fields
+            ),
         },
         {"role": "user", "content": request},
     ]
