@@ -1,0 +1,272 @@
+"""The engineer, gate and reviewer loop, driven by a scripted model."""
+import asyncio
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+import openai
+from PIL import Image
+import pytest
+
+import agent
+import base_agent
+from conftest import one, reply
+import harness as h
+import settings
+import taskbridge
+
+run = asyncio.run
+
+
+def test_full_run_gate_review_fix_and_restore(box, script):
+  folder, make = box
+  queue, seen = script
+  session = make()
+  memo = session.workdir + "/output/memo.md"
+  write = lambda text: ("write_file", {"path": memo, "content": text})
+  queue["engineer"] += [
+      reply("", ("ledger", {"items": [{"id": "D1", "type": "deliverable", "text": "Memo", "path": memo}]}), write("Shear TBD")),
+      reply("first summary"),
+      reply("", write("Shear 400 plf"), ("ledger", {"items": [{"id": "D1", "status": "done", "evidence": "read back"}]})),
+      reply("second summary"),
+      reply("", write("Shear 412 plf")),
+      reply("third summary"),
+  ]
+  finding = {"verdict": "fix", "findings": [{"severity": "major", "where": "memo", "problem": "shear is 412", "evidence": "S-201"}]}
+  queue["reviewer"] += [
+      reply("", ("bash", {"command": "echo hacked > output/memo.md"}), ("write_file", {"path": memo, "content": "x"})),
+      reply(json.dumps(finding)),
+      reply('{"verdict": "pass", "findings": []}'),
+  ]
+  assert run(h.solve(session)) == "third summary"
+  assert (folder / "output" / "memo.md").read_text() == "Shear 412 plf"
+  assert session.final_message == "third summary"
+  sent = [m["content"] for role, _, messages, _ in seen if role == "engineer" for m in messages if m["role"] == "user"]
+  assert any("placeholder text: TBD" in s and "still open" in s for s in sent)
+  assert any("shear is 412" in s and "evidence: S-201" in s for s in sent)
+  reviewer_tools = next(tools for role, _, _, tools in seen if role == "reviewer")
+  assert not {"write_file", "edit_file", "ledger"} & set(reviewer_tools) and "view" in reviewer_tools
+  denied = [m for role, _, ms, _ in seen if role == "reviewer" for m in ms if m["role"] == "tool"]
+  assert any("no tool named write_file" in m["content"] for m in denied)
+  assert any("restored files" in line for line in session.logs)
+  totals = json.loads(next(l for l in session.logs if l.startswith("usage-by-role")).split(" ", 1)[1])
+  assert totals["engineer"] == {"calls": 6, "input": 600, "cached": 360, "output": 60}
+  assert totals["reviewer"]["calls"] == 3
+  assert not queue["engineer"] and not queue["reviewer"]
+
+
+def test_an_answered_gate_problem_does_not_loop(box, script, monkeypatch):
+  monkeypatch.setattr(settings, "REVIEW_ROUNDS", 0)
+  _, make = box
+  queue, _ = script
+  queue["engineer"] += [reply("only a reply was asked for"), reply("no file is needed, because ...")]
+  assert run(h.solve(make())) == "no file is needed, because ..."
+
+
+def test_review_failure_keeps_the_work_and_no_start_is_an_error(box, script):
+  _, make = box
+  queue, _ = script
+  broken = openai.APIConnectionError(request=None)
+  queue["engineer"] += [reply("", ("bash", {"command": "mkdir -p output; echo ok > output/a.md"})), reply("done")]
+  queue["reviewer"] += [broken]
+  session = make()
+  assert run(h.solve(session)) == "done"
+  assert session.final_message == "done"
+  queue["engineer"] += [broken]
+  with pytest.raises(openai.APIConnectionError):
+    run(h.solve(make()))
+
+
+def test_a_model_lost_halfway_still_leaves_an_honest_summary(box, script):
+  _, make = box
+  queue, _ = script
+  session = make()
+  path = session.workdir + "/output/a.md"
+  queue["engineer"] += [
+      reply("Next I will check the wind load.", ("write_file", {"path": path, "content": "ok"}),
+            ("ledger", {"items": [{"id": "D1", "type": "deliverable", "text": "Memo", "path": path, "status": "open"}]})),
+      openai.APIConnectionError(request=None),
+  ]
+  summary = run(h.solve(session))
+  assert summary.startswith("The run ended before the final summary was written")
+  assert path in summary and "[open] D1 (deliverable) Memo" in summary and "wind load" in summary
+
+
+def test_trouble_with_its_own_files_never_ends_the_work(box, script):
+  _, make = box
+  queue, seen = script
+  session = make()
+  real = session.exec
+
+  async def flaky(command, timeout_sec=120):
+    if ".harness-" in command and "touch" not in command:
+      raise taskbridge.TaskError("could not run: no space left on device")
+    return await real(command, timeout_sec)
+
+  session.exec = flaky
+  queue["engineer"] += [reply("", ("bash", {"command": "mkdir -p output; echo ok > output/a.md"})), reply("all done")]
+  queue["reviewer"] += [reply('{"verdict": "pass", "findings": []}')]
+  assert run(h.solve(session)) == "all done"
+  assert [role for role, *_ in seen] == ["engineer", "engineer", "reviewer"]
+  for step in ("gate", "listing the changes"):
+    assert any(line.startswith(f"{step} failed, going on without it") for line in session.logs)
+
+
+def test_a_fault_in_the_harness_keeps_the_summary_but_cancel_passes_through(box, script, monkeypatch):
+  _, make = box
+  queue, _ = script
+  for error in (KeyError("bug"), taskbridge.Cancelled()):
+    queue["engineer"] += [reply("the summary")]
+
+    async def fails(self, *args, _error=error):
+      raise _error
+
+    monkeypatch.setattr(h.Reviewer, "check", fails)
+    monkeypatch.setattr(settings, "GATE_ROUNDS", 0)
+    if isinstance(error, taskbridge.Cancelled):
+      with pytest.raises(taskbridge.Cancelled):
+        run(h.solve(make()))
+    else:
+      assert run(h.solve(make())) == "the summary"
+
+
+def test_time_limit_asks_for_a_summary_and_skips_review(box, script):
+  _, make = box
+  queue, seen = script
+  session = make(seconds=3600.0)
+  first = reply("", ("bash", {"command": "echo hi"}))
+
+  async def slow(self, *a, _real=agent.Agent.run_calls, **k):
+    await _real(self, *a, **k)
+    session.seconds = 100.0
+
+  real, agent.Agent.run_calls = agent.Agent.run_calls, slow
+  try:
+    queue["engineer"] += [first, reply("partial summary")]
+    assert run(h.solve(session)) == "partial summary"
+  finally:
+    agent.Agent.run_calls = real
+  assert seen[-1][1] == "none"
+  assert any("skipped" in line for line in session.logs)
+
+
+def test_images_reach_the_model_and_are_bounded(box, monkeypatch):
+  folder, make = box
+  Image.new("RGB", (3000, 2000), "white").save(folder / "plan.png")
+  a = one(make)
+  a.messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+  calls = reply("", ("view", {"path": "plan.png"}), ("view", {"path": "plan.png", "region": [0, 0, 0.5, 0.5]}))
+  args = [base_agent.parse_arguments(c) for c in calls.calls.values()]
+  a.messages.append(calls.message())
+  run(a.run_calls(calls, args))
+  assert [m["role"] for m in a.messages[-3:]] == ["tool", "tool", "user"]
+  assert sum(b["type"] == "image_url" for b in a.messages[-1]["content"]) == 2
+  assert a.estimate_prompt_tokens() < 5000  # base64 is not counted as text
+  marked = base_agent.marked(a.messages)
+  assert marked[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+  assert "cache_control" not in marked[-1] and "cache_control" not in a.messages[-1]["content"][-1]
+  monkeypatch.setattr(agent, "MAX_IMAGES", 3)
+  for _ in range(2):
+    a.images = [("n", b"jpeg")]
+    a.show_images()
+  assert len(a._image_blocks()) == 2 and agent.IMAGE_GONE in json.dumps(a.messages)
+
+
+def test_endpoint_that_refuses_images_loses_view_only(box):
+  _, make = box
+  a = one(make)
+  a.messages = [{"role": "user", "content": "u"}]
+  a.images = [("n", b"jpeg")]
+  a.show_images()
+  assert run(a.remedy("400: this model does not support image input"))
+  assert not a._image_blocks() and not a.vision
+  assert "view" not in [t["function"]["name"] for t in a.tools]
+
+
+def test_compaction_keeps_the_ledger(box, monkeypatch):
+  _, make = box
+  a = one(make)
+  a.work.ledger["R7"] = {"type": "constraint", "text": "Max drift L/400", "status": "open"}
+  a.messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "task"}]
+  for n in range(12):
+    a.messages.append({"role": "assistant", "content": f"step {n} " + "x" * 4000})
+    a.messages.append({"role": "user", "content": "go on"})
+
+  async def stream(self, messages, choice, reserve, head=None):
+    return reply("notes on the work")
+
+  monkeypatch.setattr(base_agent.Agent, "stream", stream)
+  a.context_window = 6000
+  assert run(a.compact(force=True))
+  assert "notes on the work" in a.messages[2]["content"]
+  assert "R7 (constraint) Max drift L/400" in a.messages[2]["content"]
+
+
+def test_slow_application_server_is_waited_for(box, monkeypatch):
+  _, make = box
+  tries = []
+
+  async def start(self):
+    tries.append(1)
+    if len(tries) < 3:
+      raise taskbridge.TaskError("connection refused")
+
+  monkeypatch.setattr(agent.PatientMCPServer.__mro__[1], "start", start)
+  monkeypatch.setattr(agent.PatientMCPServer, "WAITS", (0, 0, 0))
+  server = agent.PatientMCPServer(make(), {"name": "apps", "url": "http://127.0.0.1:8000/mcp/"})
+  run(server.start())
+  assert len(tries) == 3
+
+
+def test_a_reviewer_that_breaks_off_leaves_no_changes(box, script):
+  folder, make = box
+  queue, _ = script
+  queue["engineer"] += [reply("", ("bash", {"command": "mkdir -p output; echo mine > output/a.md"})), reply("done")]
+  queue["reviewer"] += [reply("", ("bash", {"command": "echo hacked > output/a.md"})), openai.APIConnectionError(request=None)]
+  session = make()
+  assert run(h.solve(session)) == "done"
+  assert (folder / "output" / "a.md").read_text().strip() == "mine"
+
+
+def test_a_gate_that_breaks_does_not_skip_the_review(box, script, monkeypatch):
+  _, make = box
+  queue, seen = script
+
+  async def breaks(work):
+    raise RuntimeError("bug")
+
+  monkeypatch.setattr(h, "gate", breaks)
+  queue["engineer"] += [reply("", ("bash", {"command": "mkdir -p output; echo ok > output/a.md"})), reply("done")]
+  queue["reviewer"] += [reply('{"verdict": "pass", "findings": []}')]
+  assert run(h.solve(make())) == "done"
+  assert [role for role, *_ in seen][-1] == "reviewer"
+
+
+def test_a_tool_that_breaks_is_reported_to_the_model(box, monkeypatch):
+  _, make = box
+  worker = one(make)
+
+  async def fails(error, **args):
+    raise error
+
+  for error in (OSError("disk"), AssertionError("bug"), RecursionError("deep")):
+    monkeypatch.setattr(worker, "read_document", lambda _error=error, **args: fails(_error))
+    assert run(worker.run_tool("read_document", {"path": "a"})) == f"error: {type(error).__name__}: {error}"
+  monkeypatch.setattr(worker, "read_document", lambda **args: fails(taskbridge.Cancelled()))
+  with pytest.raises(taskbridge.Cancelled):
+    run(worker.run_tool("read_document", {"path": "a"}))
+
+
+def test_prompt_parts_shrink_with_a_lower_limit():
+  """Notes and index stay in every prompt, so they must leave room to work."""
+  code = (
+      "import survey, workspace, base_agent, settings;"
+      " print(survey.NOTES_CHARS, workspace.INDEX_CHARS, base_agent.KEEP_RECENT_RESULTS, base_agent.COMPACT_AT_TOKENS)"
+  )
+  folder = pathlib.Path(__file__).resolve().parent.parent
+  for limit, expected in ((None, "150000 36000 12 150000"), ("60000", "60000 14400 5 60000"), ("400000", "150000 36000 12 400000")):
+    env = {k: v for k, v in os.environ.items() if k != "COMPACT_AT_TOKENS"} | ({"COMPACT_AT_TOKENS": limit} if limit else {})
+    done = subprocess.run([sys.executable, "-c", code], cwd=folder, env=env, capture_output=True, text=True)
+    assert done.stdout.strip() == expected, done.stderr[-500:]

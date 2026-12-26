@@ -1,0 +1,22 @@
+[
+  {
+    "when": "must sign off a colleague's work",
+    "reply": "{\"verdict\": \"pass\", \"findings\": []}"
+  },
+  {
+    "when": "an independent second opinion",
+    "reply": "Requirements: as the assignment says. No other findings."
+  },
+  {
+    "when": "look through a project's own applications",
+    "reply": "The applications hold nothing that bears on the assignment."
+  },
+  {
+    "when": "read project files for a senior engineer",
+    "reply": "The documents say nothing that bears on the assignment."
+  },
+  {
+    "when": "You check that register against some of the project's documents",
+    "reply": "nothing"
+  }
+]

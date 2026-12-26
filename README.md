@@ -1,0 +1,72 @@
+# Second Signature
+
+A harness for [Physical-Engineering's Last Exam](https://github.com/google-research/ple).
+It works the way an engineering office does: nothing is handed in until someone
+who did not do the work has checked it against the sources.
+
+## How it works
+
+| Step | Who | What happens |
+|---|---|---|
+| 1. Reading | several readers at once | Every project file is listed and described. The readers go through the documents and note what each one holds, and where. Very long documents are left for searching. |
+| 2. Second opinion | a second engineer, who may look but not write | Works the assignment out alone, before there is any work to agree with. |
+| 3. Work | the engineer | Produces the deliverables, and keeps a ledger of every deliverable and requirement. |
+| 4. Gate | plain code, no model | Opens every deliverable. Does it exist and parse? Does it follow the project's own template? Are its formulas calculated? Is placeholder text left? Are ledger items open? Do the clauses and numbers of a requirement register stand in the documents it cites? |
+| 5. Review | a reviewer, who may look but not write | Compares the deliverables with the second opinion and the sources. If there is a requirement register, readers go through the documents once more for what it lacks. |
+
+What steps 4 and 5 find goes back to the engineer, for a limited number of
+rounds. If step 1, 2, 4 or 5 fails, the run goes on without it. If the engineer
+is cut short, the work done so far stays in place and the final message says
+what is there and what is still open.
+
+## What it does not do
+
+- It never reads graders, reference files or its own `artifacts/`.
+- No code and no prompt names a task or holds a fact from one, and nothing
+  depends on which task is running. The prompts describe general engineering
+  practice.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `harness.py` | The five steps, in `solve()` |
+| `prompts.py` | Every prompt |
+| `settings.py` | The switches, and what each one does |
+| `agent.py` | Tools the roles have on top of the base agent: documents, pictures, the ledger |
+| `survey.py` | The readers of steps 1 and 5 |
+| `workspace.py` | The task's files: listing, fetching, and copies that undo what a reviewer changed |
+| `documents.py`, `drawings.py` | Reading PDF, Word, Excel, PowerPoint, email and DXF files, and showing pages as pictures |
+| `checks.py`, `citations.py` | The checks of the gate |
+| `base_agent.py`, `taskbridge.py`, `LICENSE` | Unmodified copies from [google-research/ple](https://github.com/google-research/ple) at commit `40357c9`. `base_agent.py` is `sample_submissions/custom-openai/serve.py`. |
+| `tests/` | Tests with a scripted model and a stand-in container. They need no network. |
+
+## Running it
+
+From a clone of `google-research/ple` beside this repository, with Docker:
+
+```
+uv run python -m kit check ../second-signature
+uv run python eval/run.py ../second-signature --env-file local.env
+```
+
+To run it without one of its parts, set the switch under `env:` in
+`submission.yaml`, for example `HARNESS_SURVEY: "0"`. `settings.py` lists them.
+
+`submission.yaml` declares Gemini 4 Neon. The harness only uses the
+OpenAI-compatible chat endpoint, so another model needs no code change. A model
+that refuses pictures gets text only.
+
+## Tests
+
+They need Python 3.12 and `bash`:
+
+```
+uv venv --python 3.12
+uv pip install -r requirements.txt pytest python-docx reportlab
+sh tests/run.sh .venv/bin/python
+```
+
+## License
+
+[Apache 2.0](LICENSE)
