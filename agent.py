@@ -211,6 +211,7 @@ class Agent(base_agent.Agent):
     super().__init__(session)
     self.work, self.role, self.look_only = work, role, look_only
     self.turns, self.max_turns = 0, 0  # 0 is no limit
+    self.began: float = work.spent()
     self.ceiling: float = settings.TOKEN_BUDGET  # the task's total at which this step ends
     self.closing = prompts.CLOSING
     self.images: list[tuple[str, bytes]] = []  # shown after the tool results
@@ -247,6 +248,10 @@ class Agent(base_agent.Agent):
     """Sets how long before the end this step stops working and sums up."""
     left = self.session.time_left()
     self.finish_margin = 0 if left is None else min(base_agent.FINISH_MARGIN_SEC, max(left, 0) / 4) + keep
+
+  def budget_used(self) -> float:
+    """Returns the share of this step's token budget that is used."""
+    return min(1.0, (self.work.spent() - self.began) / max(1, self.ceiling - self.began))
 
   def used_up(self) -> str:
     """Names the limit this step has reached, if any."""
@@ -289,12 +294,26 @@ class Agent(base_agent.Agent):
         if base_agent.visible(reply.text) or nudges >= 2:
           return text or self.session.final_message
         nudges += 1
-        self.say(f"Continue the task. When it is done, stop calling tools. {self.closing}")
+        if reply.finish == "length":
+          self.think_less()
+          self.say(prompts.THOUGHT_TOO_LONG.format(limit=self.max_output))
+        else:
+          self.say(f"Continue the task. When it is done, stop calling tools. {self.closing}")
         continue
       nudges, head = 0, ""
       await self.run_calls(reply, arguments)
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  def think_less(self) -> None:
+    """Lowers the reasoning level by one, after a reply that ran into its output limit.
+
+    At the same level the next reply usually does the same again: one real run
+    spent its whole budget on thinking and never called a tool.
+    """
+    lower = {"max": "high", "xhigh": "high", "high": "medium", "medium": "low"}
+    if level := lower.get(self.effort.get("reasoning_effort", "")):
+      self.effort = {"reasoning_effort": level}
 
   async def finish(self, why: str) -> str:
     """Asks for the closing answer, without tools, when a limit is reached."""
@@ -325,10 +344,13 @@ class Agent(base_agent.Agent):
     for call, args, result in zip(calls, arguments, results):
       if reply.finish == "length" and isinstance(args, str):
         result += f" Your reply hit the {self.max_output}-token output limit; write large files in parts."
+        self.think_less()
       self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
     left = self.session.time_left()
     if left is not None:
       self.messages[-1]["content"] += f"\n[{int(max(0, left - self.finish_margin) // 60)} minutes left]"
+    if (used := self.budget_used()) > 0.5:
+      self.messages[-1]["content"] += f"\n[{1 - used:.0%} of this step's token budget left]"
     self.show_images()
 
   # ---- images

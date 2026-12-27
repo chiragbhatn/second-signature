@@ -85,6 +85,7 @@ class Engineer(agent.Agent):
     await super().run_calls(reply, arguments)
     left = self.session.time_left()
     used = 0 if left is None else (self.given - left) / max(1, self.given - self.finish_margin)
+    used = max(used, self.budget_used())
     if self.reminders and (self.turns >= self.reminders[0][0] or used >= self.reminders[0][1]):
       self.reminders.pop(0)
       inputs = {posixpath.basename(p).lower() for p in self.work.files}
@@ -110,6 +111,8 @@ class Engineer(agent.Agent):
     summary = await self.answer()
     earlier: set[str] = set()
     for _ in range(settings.GATE_ROUNDS):
+      if self.work.spent() > self.ceiling:
+        self.ceiling = settings.TOKEN_BUDGET  # a missing file matters more than what this would pay for later
       if self.used_up():
         break
       problems = await attempt(self.session, "gate", gate(self.work), None)

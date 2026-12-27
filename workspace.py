@@ -343,8 +343,18 @@ class Workspace:
     return "\n".join(lines)
 
   def spent(self) -> int:
-    """Returns the tokens this task has used, cached ones included."""
-    return sum(count["input"] + count["output"] for count in self.tokens.values())
+    """Returns the tokens this task has used, cached ones included.
+
+    With a cost budget set, it returns more if the task is further along in
+    that one: tokens then count by what they usually cost, a cached one a tenth
+    of a new one, one of output five times as much.
+    """
+    total = lambda name: sum(count[name] for count in self.tokens.values())
+    used = total("input") + total("output")
+    if settings.COST_BUDGET:
+      cost = total("input") - 0.9 * total("cached") + 5 * total("output")
+      used = max(used, cost / settings.COST_BUDGET * settings.TOKEN_BUDGET)
+    return int(used)
 
 
 def _size(size: int) -> str:

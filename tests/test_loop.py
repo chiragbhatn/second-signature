@@ -14,6 +14,7 @@ import agent
 import base_agent
 from conftest import one, reply
 import harness as h
+import prompts
 import settings
 import taskbridge
 
@@ -257,6 +258,49 @@ def test_a_tool_that_breaks_is_reported_to_the_model(box, monkeypatch):
   monkeypatch.setattr(worker, "read_document", lambda **args: fails(taskbridge.Cancelled()))
   with pytest.raises(taskbridge.Cancelled):
     run(worker.run_tool("read_document", {"path": "a"}))
+
+
+def test_a_reply_lost_in_thought_is_followed_by_less_of_it(box, script):
+  """One that reaches its limit without a word or a call would only do so again."""
+  _, make = box
+  queue, seen = script
+  me = one(make)
+  me.effort, me.messages, levels = {"reasoning_effort": "high"}, [{"role": "user", "content": "go"}], []
+
+  def then(answer):
+    return lambda _: levels.append(me.effort["reasoning_effort"]) or answer
+
+  queue["engineer"] += [then(reply(finish="length")), then(reply(finish="length")), then(reply("done"))]
+  assert run(me.answer()) == "done"
+  assert levels == ["high", "medium", "low"]
+  assert "one small step" in seen[1][2][-1]["content"]
+
+
+def test_a_budget_in_money_is_counted_and_shown(box, script, monkeypatch):
+  """Each scripted call costs 96: 100 in, 60 of them cached, 10 out."""
+  _, make = box
+  queue, seen = script
+  monkeypatch.setattr(settings, "COST_BUDGET", 470)
+  me = one(make)
+  me.messages = [{"role": "user", "content": "go"}]
+  queue["engineer"] += [reply("", ("bash", {"command": "echo hi"})) for _ in range(5)] + [reply("that is all")]
+  assert run(me.answer()) == "that is all"
+  assert [call[1] for call in seen] == ["auto"] * 5 + ["none"]
+  assert "budget" not in seen[2][2][-1]["content"] and "[39% of this step's token budget left]" in seen[3][2][-1]["content"]
+
+
+def test_files_still_missing_at_the_end_of_a_budget_come_before_the_review(box, script, monkeypatch):
+  folder, make = box
+  queue, seen = script
+  monkeypatch.setattr(settings, "COST_BUDGET", 290)
+  look, write = {"command": "echo hi"}, {"command": "mkdir -p output; echo ok > output/a.md"}
+  queue["engineer"] += [reply("", ("bash", look)), reply("", ("bash", look)), reply("nothing yet")]
+  queue["engineer"] += [reply("", ("bash", write)), reply("written")]
+  session = make(instruction="Write output/a.md.")
+  assert run(h.solve(session)) == "written"
+  assert (folder / "output" / "a.md").exists()
+  assert prompts.NOTHING_YET in [m["content"] for m in seen[1][2]]  # asked for early, by the budget
+  assert any("review 1 skipped" in line for line in session.logs) and {call[0] for call in seen} == {"engineer"}
 
 
 def test_prompt_parts_shrink_with_a_lower_limit():

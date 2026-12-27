@@ -14,6 +14,7 @@ switched off one at a time for the comparisons in the Writeup.
 | HARNESS_REVIEW_ROUNDS   | 3       | times the reviewer may send work back         |
 | HARNESS_SWEEP           | 1       | compare a register with the documents again   |
 | HARNESS_TOKEN_BUDGET    | 90M     | tokens for the whole task, cached ones too    |
+| HARNESS_COST_BUDGET     | (none)  | the same in money, as tokens of new input     |
 | HARNESS_SURVEY_EFFORT   | medium  | reasoning effort of the readers               |
 | HARNESS_REVIEW_EFFORT   | (same)  | reasoning effort of the second opinion/review |
 | REASONING_EFFORT        | (model) | reasoning effort of the engineer              |
@@ -61,6 +62,9 @@ REVIEW_EFFORT = os.environ.get("HARNESS_REVIEW_EFFORT", "")
 # The evaluator stops a task at 100M tokens, cached ones included. Each step
 # ends once the whole task has used this share of our own, lower limit.
 TOKEN_BUDGET = _number("HARNESS_TOKEN_BUDGET", 90_000_000)
+# A second limit on what the task costs, in tokens of new input: divide the money
+# by the price of one. 0 is no limit.
+COST_BUDGET = _number("HARNESS_COST_BUDGET", 0)
 SURVEY_SHARE, SECOND_SHARE, WORK_SHARE, REVIEW_SHARE = 0.10, 0.25, 0.65, 0.85
 
 # Notes and file index stay in every prompt. Their sizes suit conversations that
@@ -73,5 +77,5 @@ def summary() -> str:
   """Describes the settings in force, for the log."""
   return (
       f"model {MODEL}, survey {SURVEY}, second opinion {SECOND_OPINION}, documents {DOCUMENTS}, vision {VISION},"
-      f" ledger {LEDGER}, gate {GATE_ROUNDS}, review {REVIEW_ROUNDS}, sweep {SWEEP}, token budget {TOKEN_BUDGET}, shortened at {COMPACT_AT}"
+      f" ledger {LEDGER}, gate {GATE_ROUNDS}, review {REVIEW_ROUNDS}, sweep {SWEEP}, token budget {TOKEN_BUDGET}, cost budget {COST_BUDGET or 'none'}, shortened at {COMPACT_AT}"
   )

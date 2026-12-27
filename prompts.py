@@ -89,6 +89,10 @@ READING_ALONE = """Then open every project file that could bear on it, including
 emails, notes on drawings, spec sections, spreadsheet tabs and comments often change the answer. Look through the \
 task's applications too, if it has any."""
 
+THOUGHT_TOO_LONG = """Your reply reached its limit of {limit} tokens before it did anything, and nothing of it was kept. \
+Do not work out the whole solution in your head. Take one small step now and act on it: call a tool with a short \
+script, or write to a file what you have decided so far, then build on that."""
+
 CLOSING = """Reply with your complete final summary: the decision or result first, then the path of each deliverable, \
 the key numbers with units, the assumptions, what is unfinished, and anything the reader must act on."""
 
