@@ -130,8 +130,22 @@ GATE = """Automatic checks on your deliverables found problems that must be sett
 
 Fix each one. If one does not apply, say why in your reply. Then reply with your complete final summary."""
 
-NOTHING_YET = """None of the files the assignment asks for is in place yet. Write a complete first version of each one now, \
-with what you have, and improve it from there."""
+NOTHING_YET = """None of the files the assignment asks for seems to be in place yet. If it asks for a document, any other file or \
+a change to one, make a complete first version of each one now, with what you have, and improve it from there."""
+
+BUDGET_AGAIN = "There is budget again to settle this, so use your tools.\n\n"
+
+TAKE_NOTES = """The conversation is getting long. After this reply, the texts you have opened so far are removed from it, and \
+opening one again costs as much as the first time. Write down everything from them that you will still need: each \
+requirement, limit and condition with its exact value, document and section; names, dates, numbers and units as they are \
+written; where documents contradict each other; what you have worked out and decided; the path and state of each file you \
+have made; and what is still to do. Be complete rather than brief, and do not call a tool."""
+
+YOUR_NOTES = """The older texts were removed to keep the conversation short. Your notes on them:
+
+{notes}
+
+Work from these notes. Open a document again only for a detail that they lack."""
 
 FINDINGS = """An independent reviewer checked your deliverables against the project files and reports:
 {findings}"""

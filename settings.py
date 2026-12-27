@@ -10,6 +10,7 @@ switched off one at a time for the comparisons in the Writeup.
 | HARNESS_DOCUMENTS       | 1       | offer read_document                           |
 | HARNESS_VISION          | 1       | offer view, on models that accept images      |
 | HARNESS_LEDGER          | 1       | offer the requirement ledger                  |
+| HARNESS_NOTES           | 1       | have old texts replaced by the model's notes  |
 | HARNESS_GATE_ROUNDS     | 3       | times the file checks may send work back      |
 | HARNESS_REVIEW_ROUNDS   | 3       | times the reviewer may send work back         |
 | HARNESS_SWEEP           | 1       | compare a register with the documents again   |
@@ -52,6 +53,7 @@ SECOND_OPINION = _on("HARNESS_SECOND_OPINION")
 DOCUMENTS = _on("HARNESS_DOCUMENTS")
 VISION = _on("HARNESS_VISION") and not any(m in MODEL.lower() for m in TEXT_ONLY_MODELS)
 LEDGER = _on("HARNESS_LEDGER")
+NOTES = _on("HARNESS_NOTES")
 GATE_ROUNDS = _number("HARNESS_GATE_ROUNDS", 3)
 REVIEW_ROUNDS = _number("HARNESS_REVIEW_ROUNDS", 3)
 SWEEP = _on("HARNESS_SWEEP")
@@ -77,5 +79,5 @@ def summary() -> str:
   """Describes the settings in force, for the log."""
   return (
       f"model {MODEL}, survey {SURVEY}, second opinion {SECOND_OPINION}, documents {DOCUMENTS}, vision {VISION},"
-      f" ledger {LEDGER}, gate {GATE_ROUNDS}, review {REVIEW_ROUNDS}, sweep {SWEEP}, token budget {TOKEN_BUDGET}, cost budget {COST_BUDGET or 'none'}, shortened at {COMPACT_AT}"
+      f" ledger {LEDGER}, notes {NOTES}, gate {GATE_ROUNDS}, review {REVIEW_ROUNDS}, sweep {SWEEP}, token budget {TOKEN_BUDGET}, cost budget {COST_BUDGET or 'none'}, shortened at {COMPACT_AT}"
   )

@@ -33,6 +33,8 @@ IMAGE_PX = 1568  # longest side of an image sent to the model
 IMAGE_TOKENS = 1700  # about what such an image costs in the prompt
 # once the images in the conversation pass either limit, the older half goes
 MAX_IMAGES, MAX_IMAGE_BYTES = 24, 11_000_000
+STUB_CHARS = 300  # what stays of an old tool result once notes replace it
+SWAP_SHARE = 0.3  # of the length limit: old results shorter than this are not worth a call for notes
 PAGE_CHARS = 28_000  # text one read_document call returns
 READ_ONLY = {"read_file", "read_document", "view", "mcp_find"}
 # how many of the newest tool results shortening a conversation leaves whole
@@ -398,7 +400,16 @@ class Agent(base_agent.Agent):
     return chars // 4 + images * IMAGE_TOKENS
 
   async def compact(self, force: bool = False) -> bool:
-    """Drops old images first, then compacts, keeping the ledger in view."""
+    """Shortens the conversation, keeping the ledger in view.
+
+    The official routine cuts only the oldest results. The provider then has to
+    read all that follows them as new input, and a few calls later the next cut
+    is due: on one task that took 45% of the money, and the model opened the same
+    documents again. So the model's own notes replace every text it has read, and
+    the official routine is there for when that is not possible or not enough.
+    """
+    if settings.NOTES and not force and await self.swap_for_notes():
+      return True
     dropped = self.drop_images(keep=0 if force else 2)
     before = self.messages
     done = await super().compact(force)
@@ -406,6 +417,33 @@ class Agent(base_agent.Agent):
       notes = self.messages[2]
       notes["content"] += "\n\nThe requirement ledger as it stands:\n" + self.work.ledger_text()
     return done or bool(dropped)
+
+  async def swap_for_notes(self) -> bool:
+    """Has the model take notes, and removes the tool results it has read."""
+    unread = {id(m) for m in self.unread()}
+    old = [m for m in self.messages if m["role"] == "tool" and id(m) not in unread and len(m["content"]) > 2 * STUB_CHARS]
+    if sum(len(m["content"]) for m in old) // 4 < self.compact_at() * SWAP_SHARE:
+      return False  # something else makes the conversation long
+    ask = {"role": "user", "content": prompts.TAKE_NOTES}
+    try:
+      reply = await self.stream(self.messages + [ask], "none", self.finish_margin)
+    except (openai.APIError, base_agent.StreamCut, base_agent.CutOff, asyncio.TimeoutError) as exc:
+      await self.session.log(f"context: taking notes failed ({str(exc)[:200] or 'out of time'})")
+      return False
+    await self.report(reply)
+    notes = base_agent.visible(reply.text)
+    if not notes or reply.finish is None:
+      await self.session.log("context: no notes came back, so the texts are kept")
+      return False
+    if reply.finish == "length":
+      notes += "\n[the notes were cut off at the output limit]"
+    for m in old:
+      m["content"] = m["content"][:STUB_CHARS] + "\n[... removed: see your notes ...]"
+    self.drop_images(keep=1)
+    self.say(prompts.YOUR_NOTES.format(notes=notes))
+    self.prompt_tokens = self.estimate_prompt_tokens()
+    await self.session.log(f"context: {len(old)} tool results replaced by {len(notes)} characters of notes")
+    return True
 
   async def remedy(self, error: str) -> bool:
     """Falls back to text if an endpoint refuses images."""

@@ -52,7 +52,7 @@ REVIEW_TIME, REVIEW_MAX_SEC = 0.20, 60 * 60
 MIN_REVIEW_SEC = 240  # a review that cannot get this long is skipped
 SECOND_TURNS, REVIEW_TURNS = 80, 80
 # (turns, share of the time) after which the engineer is told if nothing is there yet
-REMINDERS = ((40, 0.25), (80, 0.5), (120, 0.75))
+REMINDERS = ((40, 0.4), (80, 0.6), (120, 0.8))
 OUTPUT_DIR = re.compile(r"(^|/)(out|outputs?|submissions?|deliverables?|final|issued?)(/|$)", re.I)
 
 
@@ -81,18 +81,27 @@ class Engineer(agent.Agent):
       self.tools.append(agent.TOOL_LEDGER)
 
   async def run_calls(self, reply: base_agent.Reply, arguments: list[Any]) -> None:
-    """Runs the calls, and from time to time asks for a first version of the work."""
+    """Runs the calls, and from time to time asks for a first version of the work.
+
+    It asks again when the budget planned for this step ends, and then lets the
+    step go on: a missing file matters more than what the rest would pay for. A
+    model that was told to stop does not start again easily.
+    """
     await super().run_calls(reply, arguments)
     left = self.session.time_left()
     used = 0 if left is None else (self.given - left) / max(1, self.given - self.finish_margin)
     used = max(used, self.budget_used())
+    due, last = False, self.work.spent() > self.ceiling
     if self.reminders and (self.turns >= self.reminders[0][0] or used >= self.reminders[0][1]):
-      self.reminders.pop(0)
+      due = bool(self.reminders.pop(0))
+    if due or last:
       inputs = {posixpath.basename(p).lower() for p in self.work.files}
-      asked = [n for n in checks.named_files(self.session.instruction) if posixpath.basename(n).lower() not in inputs]
+      named = any(posixpath.basename(n).lower() not in inputs for n in checks.named_files(self.session.instruction))
       try:
-        if asked and not deliverables(self.work, await self.work.changed()):
+        changed = await self.work.changed()
+        if not deliverables(self.work, changed) and (named or not changed):
           self.say(prompts.NOTHING_YET)
+          self.ceiling = settings.TOKEN_BUDGET if last else self.ceiling
       except taskbridge.Cancelled:
         raise
       except taskbridge.TaskError as exc:
@@ -111,8 +120,8 @@ class Engineer(agent.Agent):
     summary = await self.answer()
     earlier: set[str] = set()
     for _ in range(settings.GATE_ROUNDS):
-      if self.work.spent() > self.ceiling:
-        self.ceiling = settings.TOKEN_BUDGET  # a missing file matters more than what this would pay for later
+      if more := self.work.spent() > self.ceiling:
+        self.ceiling = settings.TOKEN_BUDGET
       if self.used_up():
         break
       problems = await attempt(self.session, "gate", gate(self.work), None)
@@ -123,7 +132,7 @@ class Engineer(agent.Agent):
       if not set(problems) - earlier:
         break
       earlier |= set(problems)
-      self.say(prompts.GATE.format(problems="\n".join(f"- {p}" for p in problems)))
+      self.say(more * prompts.BUDGET_AGAIN + prompts.GATE.format(problems="\n".join(f"- {p}" for p in problems)))
       summary = await self.answer() or summary
     return summary
 

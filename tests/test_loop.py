@@ -303,6 +303,78 @@ def test_files_still_missing_at_the_end_of_a_budget_come_before_the_review(box, 
   assert any("review 1 skipped" in line for line in session.logs) and {call[0] for call in seen} == {"engineer"}
 
 
+def test_a_step_that_has_written_nothing_goes_on_instead_of_being_stopped(box, script, monkeypatch):
+  """A model that was told to stop refuses to go on, so it is not told to."""
+  folder, make = box
+  queue, seen = script
+  monkeypatch.setattr(settings, "COST_BUDGET", 440)  # 286 for this step, so the third call ends it
+  look, write = {"command": "echo hi"}, {"command": "mkdir -p output; echo ok > output/memo.md"}
+  queue["engineer"] += [reply("", ("bash", look)) for _ in range(3)] + [reply("", ("bash", write)), reply("written")]
+  assert run(h.solve(make(instruction="Prepare the memo for signature."))) == "written"  # it names no file
+  assert (folder / "output" / "memo.md").exists() and [call[1] for call in seen[:4]] == ["auto"] * 4
+  told = [m["content"] for m in seen[3][2] if m["role"] == "user"]
+  assert told[-1] == prompts.NOTHING_YET and not any("Stop working now" in text for text in told)
+
+
+def test_a_gate_that_asks_for_more_work_says_that_there_is_budget(box, script, monkeypatch):
+  _, make = box
+  queue, seen = script
+  monkeypatch.setattr(settings, "COST_BUDGET", 440)
+  write = {"command": "mkdir -p output; echo TBD > output/memo.md"}
+  queue["engineer"] += [reply("", ("bash", write)) for _ in range(3)] + [reply("out of budget"), reply("done")]
+  run(h.solve(make(instruction="Prepare the memo for signature.")))
+  asked = [m["content"] for m in seen[4][2] if m["role"] == "user"]
+  assert "Stop working now" in asked[-2] and asked[-1].startswith(prompts.BUDGET_AGAIN) and "TBD" in asked[-1]
+
+
+def answer_stream(monkeypatch, answer):
+  """Has the call that shortens a conversation answered, and returns what it was sent."""
+  sent = []
+
+  async def stream(self, messages, choice, reserve, head=None):
+    sent.append((choice, messages[-1]["content"], len(messages)))
+    if isinstance(answer, Exception):
+      raise answer
+    return answer
+
+  monkeypatch.setattr(base_agent.Agent, "stream", stream)
+  return sent
+
+
+def long_conversation(me, results):
+  me.messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "task"}]
+  for n in range(results):
+    call = {"id": f"c{n}", "type": "function", "function": {"name": "bash", "arguments": "{}"}}
+    me.messages.append({"role": "assistant", "content": "", "tool_calls": [call]})
+    me.messages.append({"role": "tool", "tool_call_id": f"c{n}", "content": f"text {n} " + "x" * 8000})
+  return [m for m in me.messages if m["role"] == "tool"]
+
+
+def test_the_models_own_notes_replace_what_it_has_read(box, monkeypatch):
+  _, make = box
+  sent = answer_stream(monkeypatch, reply("R1: 30 psf, S-101"))
+  monkeypatch.setattr(base_agent, "COMPACT_AT_TOKENS", 10_000)
+  me = one(make)
+  results = long_conversation(me, 6)
+  assert run(me.compact())
+  assert sent == [("none", prompts.TAKE_NOTES, 15)]
+  assert all(len(m["content"]) < 400 for m in results[:-1]) and len(results[-1]["content"]) > 8000  # not read yet
+  assert "R1: 30 psf, S-101" in me.messages[-1]["content"] and prompts.TAKE_NOTES not in str(me.messages)
+  assert me.prompt_tokens < 5000
+
+
+@pytest.mark.parametrize("answer", [reply(finish="length"), base_agent.StreamCut("lost")])
+def test_without_notes_the_official_routine_shortens(box, monkeypatch, answer):
+  _, make = box
+  sent = answer_stream(monkeypatch, answer)
+  monkeypatch.setattr(base_agent, "COMPACT_AT_TOKENS", 10_000)
+  me = one(make)
+  results = long_conversation(me, 16)
+  assert run(me.compact()) and len(sent) == 1
+  assert [len(m["content"]) < 600 for m in results] == [True] * 4 + [False] * 12
+  assert me.messages[-1] is results[-1]
+
+
 def test_prompt_parts_shrink_with_a_lower_limit():
   """Notes and index stay in every prompt, so they must leave room to work."""
   code = (
