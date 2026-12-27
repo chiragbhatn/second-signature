@@ -76,13 +76,21 @@ GitHub's machines by [ple-practice-runner](https://github.com/chiragbhatn/ple-pr
 
 - This is a small setting: steps 1 and 2 and the second reading in step 5 are
   off. By default they are on.
-- 8 of the 29 tasks are here. The credit did not last for all of them. The other
+- 10 of the 29 tasks are here. The credit did not last for all of them. The other
   tasks have no folder, and nothing was filled in for them.
+- Two memos (`backfeed-energization-reply` and `permission-to-operate-memo`) were
+  graded in a second step with the kit's `--regrade`, because the spending cap had
+  stopped their judge. To fit the cap, the judge read only the first 56% of its
+  longest text, a list of database changes. One grading point of the first memo and
+  two of the second depend on that list. We read the rest ourselves: it would not
+  have changed them.
 - `kit artifacts` warns that the code is not the same, for three reasons. During
   the runs `submission.yaml` named Claude Haiku 5.5 and held the settings above.
   Afterwards `agent.py` and `prompts.py` got one addition, the demand for a real
-  tool call, with its tests. No reply in these runs was one that it reacts to.
-  And this README got longer.
+  tool call, with its tests. No reply in the logs of these runs is one that it
+  reacts to. And this README got longer.
+- `kit check` also finds something like a key in the two copies of `wiki_dump.sql`.
+  It is a certificate that the task's own wiki app makes for itself, not one of ours.
 
 ## Tests
 
