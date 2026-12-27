@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 
+import httpx
 import openai
 from PIL import Image
 import pytest
@@ -325,6 +326,55 @@ def test_a_gate_that_asks_for_more_work_says_that_there_is_budget(box, script, m
   run(h.solve(make(instruction="Prepare the memo for signature.")))
   asked = [m["content"] for m in seen[4][2] if m["role"] == "user"]
   assert "Stop working now" in asked[-2] and asked[-1].startswith(prompts.BUDGET_AGAIN) and "TBD" in asked[-1]
+
+
+WRITE = ("bash", {"command": "mkdir -p output; echo ready > output/memo.md"})
+
+
+@pytest.mark.parametrize("text", [
+    '{"analysis": "The memo is missing.", "commands": [{"keystrokes": "ls\\n"}]}',
+    "read_file(path='/app/files/plan.pdf'), bash(command='ls')]<|tool_call_end|>",
+    "I will look first. bash(command='ls -la')",
+])
+def test_a_call_that_was_only_described_is_asked_for(box, script, text):
+  _, make = box
+  queue, seen = script
+  queue["engineer"] += [reply(text), reply("", WRITE), reply("The memo is ready.")]
+  assert run(h.solve(make(instruction="Prepare the memo."))).startswith("The memo is ready.")
+  assert [s[1] for s in seen][:3] == ["auto", "required", "auto"] and seen[1][2][-1]["content"] == prompts.NOTHING_RAN
+
+
+def test_a_service_that_cannot_demand_a_call_is_asked_without(box, script):
+  _, make = box
+  queue, seen = script
+  refused = openai.BadRequestError("tool_choice: not supported", body=None,
+                                   response=httpx.Response(400, request=httpx.Request("POST", "http://model")))
+  queue["engineer"] += [reply('{"command": "ls"}'), refused, reply("", WRITE), reply("The memo is ready.")]
+  assert run(h.solve(make(instruction="Prepare the memo."))).startswith("The memo is ready.")
+  assert [s[1] for s in seen][:4] == ["auto", "required", "auto", "auto"]
+
+
+def test_a_model_that_only_ever_describes_is_not_asked_forever(box, script):
+  _, make = box
+  queue, seen = script
+  me = one(make)
+  me.messages = [{"role": "user", "content": "task"}]
+  queue["engineer"] += [reply('{"command": "ls"}') for _ in range(9)]
+  assert run(me.answer()) == '{"command": "ls"}' and [s[1] for s in seen] == ["auto"] + 3 * ["required"]
+
+
+@pytest.mark.parametrize("text", [
+    "The package is in output/submission.zip. I checked it with bash and opened every file.",
+    "Decision: 30 psf governs (S-101, clause 1604.3). See `arguments` in section 2 and the commands in run.sh.",
+    '```json\n{"decision": "reject", "clause": "5.4", "margin": 0.2}\n```',
+])
+def test_a_plain_closing_message_ends_the_step(box, script, text):
+  _, make = box
+  queue, seen = script
+  me = one(make)
+  me.messages = [{"role": "user", "content": "task"}]
+  queue["engineer"] += [reply(text)]
+  assert run(me.answer()) == text and len(seen) == 1
 
 
 def answer_stream(monkeypatch, answer):

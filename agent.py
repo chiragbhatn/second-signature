@@ -42,6 +42,10 @@ base_agent.KEEP_RECENT_RESULTS = max(4, round(base_agent.KEEP_RECENT_RESULTS * s
 IMAGE_GONE = "[image removed to save context; call view again if you need it]"
 
 
+# a tool call that a model wrote into its reply instead of making it
+WRITTEN_CALL = re.compile(r'<\|?/?tool_call|"(?:commands?|keystrokes|tool_calls?|tool_name|arguments)"\s*:')
+
+
 class PatientMCPServer(base_agent.MCPServer):
   """Waits for a task's application server that is still starting up.
 
@@ -268,12 +272,13 @@ class Agent(base_agent.Agent):
 
   async def answer(self) -> str:
     """Runs tool calls until the model replies without one."""
-    nudges, head = 0, ""
+    nudges, head, demand = 0, "", False
+    in_a_row = in_all = 0  # replies that only described a call
     while True:
       if why := self.used_up():
         return await self.finish(why)
       try:
-        reply = await self.complete(head=head)
+        reply = await (self.demand_call() if demand else self.complete(head=head))
       except base_agent.OutOfTime:
         return await self.finish("Time is almost up, and the model is not answering.")
       except base_agent.CutOff:
@@ -293,6 +298,11 @@ class Agent(base_agent.Agent):
               " put long content in files with write_file rather than in a reply."
           )
           continue
+        if base_agent.visible(reply.text) and in_a_row < 3 and in_all < 40 and self.only_described(text):
+          nudges, head, demand = 0, "", True
+          in_a_row, in_all = in_a_row + 1, in_all + 1
+          self.say(prompts.NOTHING_RAN)
+          continue
         if base_agent.visible(reply.text) or nudges >= 2:
           return text or self.session.final_message
         nudges += 1
@@ -302,10 +312,26 @@ class Agent(base_agent.Agent):
         else:
           self.say(f"Continue the task. When it is done, stop calling tools. {self.closing}")
         continue
-      nudges, head = 0, ""
+      nudges, head, demand, in_a_row = 0, "", False, 0
       await self.run_calls(reply, arguments)
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  def only_described(self, text: str) -> bool:
+    """Whether a reply holds a tool call that was written as text, which runs nothing.
+
+    Small models do this, some in the format of another agent they know.
+    """
+    names = "|".join(re.escape(t["function"]["name"]) for t in self.tools)
+    return bool(WRITTEN_CALL.search(text) or names and re.search(rf"\b(?:{names})\(\w+\s*=", text))
+
+  async def demand_call(self) -> base_agent.Reply:
+    """Has the next reply be a tool call, where the service lets us demand one."""
+    try:
+      return await self.complete(tool_choice="required")
+    except (openai.BadRequestError, base_agent.StreamBadRequest) as exc:
+      await self.session.log(f"this model cannot be made to call a tool: {str(exc)[:200]}")
+      return await self.complete()
 
   def think_less(self) -> None:
     """Lowers the reasoning level by one, after a reply that ran into its output limit.
