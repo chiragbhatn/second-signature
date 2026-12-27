@@ -1,0 +1,11 @@
+CFDME-2025-041 — E119 companion validation: uncertainty tabulation (CFDME-QA-VAL-002 rev 2 §4)
+Date: 10/10/2025   Prepared by: Gordon Selby, PE (AZ PE #48213)   Reviewer: Marguerite Falk, PE
+
+Quantity  Value (min)  Basis
+u_num     ±4           FIRM DEFAULT. No project-specific resolution study exists for the E119 companion run. The three-grid study in Case/verification is for the wildfire LES and cannot supply u_num (QA Verification Standard rev 3 §4–§6).
+u_inp     ±6           CFDME-QA-VAL-002 §4 (value as stated there; not project-specific).
+u_exp     ±5           CFDME-QA-VAL-002 §4 (value as stated there; not project-specific).
+
+u_val = sqrt(4^2 + 6^2 + 5^2) = sqrt(77) = ±8.77 min, reported ±9 min.
+Sensitivity: u_num = 0 gives sqrt(61) = ±7.81 min.
+Status: DEFAULT values; to be replaced by project-specific values if a resolution study for the companion run is made.

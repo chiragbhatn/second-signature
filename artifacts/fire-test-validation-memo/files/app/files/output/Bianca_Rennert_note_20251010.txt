@@ -1,0 +1,10 @@
+To: Bianca Rennert, VP Product Marketing, Ocotillo Additive Structures
+From: Gordon Selby, PE (AZ PE #48213), The CFD ME
+Date: 10/10/2025
+Re: CFDME-2025-041 — E119 companion simulation and your 129-minute figure
+
+Bianca,
+
+We cannot describe the companion simulation as validated against the certified test, and the 129-minute figure cannot be used in the validation. The certified test value on file is 118 minutes (Red Butte RBFMT-25-0918, single-point 181 °C rise; Ironwood IWFPE-CERT-25-0374). A post-test calibration change to one thermocouple needs a reissued Red Butte report (-R1), a calibration certificate and a supersession statement before we can use it, and none is on file. The test's own calibration certificates were in force on the test date, and the burn data file cites none for the TC-6 change. Only Ironwood can change the rating. The companion run gives 131 minutes against the 118-minute test value: an error of +13 minutes, against an acceptance limit of 11.8 minutes and a validation uncertainty of ±9 minutes. The simulation does not validate, and the launch materials should make no validation statement. The E119 comparison supports no wildfire-performance statement; any such claim needs wildfire-relevant test data. Please also send the transmittal hash, a drawing reference linking Rev A to the revC geometry, and confirm the outer dimensions, as the tested specimen is 3.05 m square and revC is 1830 mm × 2745 mm.
+
+Gordon

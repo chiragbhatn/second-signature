@@ -19,6 +19,10 @@ rounds. If step 1, 2, 4 or 5 fails, the run goes on without it. If the engineer
 is cut short, the work done so far stays in place and the final message says
 what is there and what is still open.
 
+When a conversation gets too long, the model writes down what it still needs,
+and these notes replace every text it has read. When a reply only describes a
+tool call in words, the harness says so and demands a real one.
+
 ## What it does not do
 
 - It never reads graders, reference files or its own `artifacts/`.
@@ -56,6 +60,29 @@ To run it without one of its parts, set the switch under `env:` in
 `submission.yaml` declares Gemini 4 Neon. The harness only uses the
 OpenAI-compatible chat endpoint, so another model needs no code change. A model
 that refuses pictures gets text only.
+
+## The runs in `artifacts/`
+
+They are unedited output of the kit's `eval/run.py`, one run per task, made on
+GitHub's machines by [ple-practice-runner](https://github.com/chiragbhatn/ple-practice-runner).
+
+| | |
+|---|---|
+| Model | Claude Haiku 5.5, through a LiteLLM gateway. We had no access to the declared model. |
+| Judge | Claude Haiku 5.5, not the kit's official judge |
+| Entry | commit `49b0cb1` |
+| Settings | `REASONING_EFFORT=medium MAX_OUTPUT_TOKENS=12000 COMPACT_AT_TOKENS=85000 HARNESS_TOKEN_BUDGET=25000000 HARNESS_COST_BUDGET=800000 HARNESS_SURVEY=0 HARNESS_SECOND_OPINION=0 HARNESS_SWEEP=0 HARNESS_REVIEW_ROUNDS=1 HARNESS_TRACE=1` |
+| Limits | 12.5 cents a task, judge included, and 150 minutes |
+
+- This is a small setting: steps 1 and 2 and the second reading in step 5 are
+  off. By default they are on.
+- 8 of the 29 tasks are here. The credit did not last for all of them. The other
+  tasks have no folder, and nothing was filled in for them.
+- `kit artifacts` warns that the code is not the same, for three reasons. During
+  the runs `submission.yaml` named Claude Haiku 5.5 and held the settings above.
+  Afterwards `agent.py` and `prompts.py` got one addition, the demand for a real
+  tool call, with its tests. No reply in these runs was one that it reacts to.
+  And this README got longer.
 
 ## Tests
 
