@@ -273,7 +273,7 @@ class Agent(base_agent.Agent):
   async def answer(self) -> str:
     """Runs tool calls until the model replies without one."""
     nudges, head, demand = 0, "", False
-    in_a_row = in_all = 0  # replies that only described a call
+    in_a_row = in_all = 0  # replies that only described a call, or had no end
     while True:
       if why := self.used_up():
         return await self.finish(why)
@@ -291,22 +291,19 @@ class Agent(base_agent.Agent):
       if text:
         self.session.final_message = text
       if not reply.calls:
-        if base_agent.visible(reply.text) and reply.finish == "length":
-          nudges, head = 0, head + reply.text
-          self.say(
-              f"Your reply was cut off at the {self.max_output}-token output limit. Continue where it stopped, and"
-              " put long content in files with write_file rather than in a reply."
-          )
+        words, cut_off = base_agent.visible(reply.text), reply.finish == "length"
+        described = bool(words) and self.only_described(text)
+        if (described or words and cut_off) and in_a_row < 3 and in_all < 40:
+          nudges, in_a_row, in_all, demand = 0, in_a_row + 1, in_all + 1, described
+          if described and cut_off:  # thousands of words that ran nothing: an example not to follow
+            self.messages[-1] = {"role": "assistant", "content": words[:STUB_CHARS] + "\n[... cut off ...]"}
+          head = "" if described else head + reply.text
+          self.say(prompts.NOTHING_RAN if described else prompts.CUT_OFF.format(limit=self.max_output))
           continue
-        if base_agent.visible(reply.text) and in_a_row < 3 and in_all < 40 and self.only_described(text):
-          nudges, head, demand = 0, "", True
-          in_a_row, in_all = in_a_row + 1, in_all + 1
-          self.say(prompts.NOTHING_RAN)
-          continue
-        if base_agent.visible(reply.text) or nudges >= 2:
+        if words or nudges >= 2:
           return text or self.session.final_message
         nudges += 1
-        if reply.finish == "length":
+        if cut_off:
           self.think_less()
           self.say(prompts.THOUGHT_TOO_LONG.format(limit=self.max_output))
         else:

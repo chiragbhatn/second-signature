@@ -354,13 +354,38 @@ def test_a_service_that_cannot_demand_a_call_is_asked_without(box, script):
   assert [s[1] for s in seen][:4] == ["auto", "required", "auto", "auto"]
 
 
-def test_a_model_that_only_ever_describes_is_not_asked_forever(box, script):
+@pytest.mark.parametrize("finish", ["stop", "length"])
+def test_a_model_that_only_ever_describes_is_not_asked_forever(box, script, finish):
   _, make = box
   queue, seen = script
   me = one(make)
   me.messages = [{"role": "user", "content": "task"}]
-  queue["engineer"] += [reply('{"command": "ls"}') for _ in range(9)]
+  queue["engineer"] += [reply('{"command": "ls"}', finish=finish) for _ in range(9)]
   assert run(me.answer()) == '{"command": "ls"}' and [s[1] for s in seen] == ["auto"] + 3 * ["required"]
+
+
+def test_described_calls_without_end_are_not_continued(box, script):
+  """A small model filled reply after reply with them, for as long as it was told to continue."""
+  _, make = box
+  queue, seen = script
+  endless = '{"command": "ls", "timeout_sec": 5}\n' * 200
+  queue["engineer"] += [reply(endless, finish="length"), reply("", WRITE), reply("The memo is ready.")]
+  assert run(h.solve(make(instruction="Prepare the memo."))).startswith("The memo is ready.")
+  assert [s[1] for s in seen][:3] == ["auto", "required", "auto"]
+  written, told = seen[1][2][-2:]
+  assert told["content"] == prompts.NOTHING_RAN
+  assert written["role"] == "assistant" and len(written["content"]) < 400  # not an example to follow
+
+
+def test_a_long_answer_is_continued_but_not_without_end(box, script):
+  _, make = box
+  queue, seen = script
+  me = one(make)
+  me.messages = [{"role": "user", "content": "task"}]
+  queue["engineer"] += [reply("part one, ", finish="length"), reply("part two.")]
+  assert run(me.answer()) == "part one, part two." and "Continue where it stopped" in seen[1][2][-1]["content"]
+  queue["engineer"] += [reply("more ", finish="length") for _ in range(9)]
+  assert run(me.answer()) == "more more more more" and [s[1] for s in seen] == 6 * ["auto"]
 
 
 @pytest.mark.parametrize("text", [

@@ -21,7 +21,9 @@ what is there and what is still open.
 
 When a conversation gets too long, the model writes down what it still needs,
 and these notes replace every text it has read. When a reply only describes a
-tool call in words, the harness says so and demands a real one.
+tool call in words, the harness says so and demands a real one. After three
+replies in a row that only describe calls or are cut off at the output limit,
+it takes the next one as it is, so that no model can go on writing forever.
 
 ## What it does not do
 
@@ -86,9 +88,10 @@ GitHub's machines by [ple-practice-runner](https://github.com/chiragbhatn/ple-pr
   have changed them.
 - `kit artifacts` warns that the code is not the same, for three reasons. During
   the runs `submission.yaml` named Claude Haiku 5.5 and held the settings above.
-  Afterwards `agent.py` and `prompts.py` got one addition, the demand for a real
-  tool call, with its tests. No reply in the logs of these runs is one that it
-  reacts to. And this README got longer.
+  Afterwards `agent.py` and `prompts.py` got two additions with their tests: the
+  demand for a real tool call, and the end after three replies that lead nowhere.
+  No reply in the logs of these runs is one that they react to. And this README
+  got longer.
 - `kit check` also finds something like a key in the two copies of `wiki_dump.sql`.
   It is a certificate that the task's own wiki app makes for itself, not one of ours.
 

@@ -93,6 +93,9 @@ THOUGHT_TOO_LONG = """Your reply reached its limit of {limit} tokens before it d
 Do not work out the whole solution in your head. Take one small step now and act on it: call a tool with a short \
 script, or write to a file what you have decided so far, then build on that."""
 
+CUT_OFF = """Your reply was cut off at the {limit}-token output limit. Continue where it stopped, and put long content in \
+files with write_file rather than in a reply."""
+
 NOTHING_RAN = """Your last reply only described a tool call, and text runs nothing. Use the tools you were given: one call at \
 a time, and look at its result before you take the next step. When all the work is done, reply in plain words without a call."""
 
